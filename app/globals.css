@@ -10,11 +10,39 @@
 
 html {
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   background-color: #050505;
   color: #ffffff;
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Mobile viewport fixes */
+@supports (-webkit-touch-callout: none) {
+  body {
+    min-height: -webkit-fill-available;
+  }
+  
+  .h-screen {
+    min-height: -webkit-fill-available;
+  }
+}
+
+/* Custom media queries for CTA positioning - override Tailwind defaults */
+@media (min-width: 640px) {
+  .sm\:max-w-2xl {
+    max-width: 71rem !important;
+  }
+}
+
+@media (min-width: 768px) {
+  .md\:bottom-32 {
+    bottom: 0rem !important;
+  }
 }
 

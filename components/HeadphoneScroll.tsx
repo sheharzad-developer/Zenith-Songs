@@ -94,44 +94,56 @@ export default function HeadphoneScroll() {
         const img2 = images[clampedFrame2]
 
         if (img1 && img1.complete) {
-          // Use CSS dimensions (not internal canvas dimensions) since context is scaled by dpr
+          // Get canvas CSS dimensions (what's actually displayed)
           const rect = canvas.getBoundingClientRect()
-          const cssWidth = rect.width
-          const cssHeight = rect.height
+          const canvasWidth = Math.max(rect.width || window.innerWidth, 1)
+          const canvasHeight = Math.max(rect.height || window.innerHeight, 1)
           
-          // Calculate aspect ratio and scaling
-          const canvasAspect = cssWidth / cssHeight
+          // Calculate aspect ratios
+          const canvasAspect = canvasWidth / canvasHeight
           const imgAspect = img1.width / img1.height
 
-          ctx.clearRect(0, 0, cssWidth, cssHeight)
+          // Clear and fill background to match #050505
+          ctx.clearRect(0, 0, canvasWidth, canvasHeight)
           ctx.fillStyle = '#050505'
-          ctx.fillRect(0, 0, cssWidth, cssHeight)
+          ctx.fillRect(0, 0, canvasWidth, canvasHeight)
 
-          let drawWidth = cssWidth
-          let drawHeight = cssHeight
-          let offsetX = 0
-          let offsetY = 0
+          // Calculate image dimensions to fit within canvas (object-fit: contain)
+          let imageDrawWidth: number
+          let imageDrawHeight: number
+          let offsetX: number
+          let offsetY: number
 
           if (imgAspect > canvasAspect) {
-            // Image is wider - fit to height
-            drawHeight = cssHeight
-            drawWidth = drawHeight * imgAspect
-            offsetX = (cssWidth - drawWidth) / 2
+            // Image is wider than canvas - fit to canvas width
+            imageDrawWidth = canvasWidth
+            imageDrawHeight = imageDrawWidth / imgAspect
+            offsetX = 0
+            offsetY = (canvasHeight - imageDrawHeight) / 2
           } else {
-            // Image is taller - fit to width
-            drawWidth = cssWidth
-            drawHeight = drawWidth / imgAspect
-            offsetY = (cssHeight - drawHeight) / 2
+            // Image is taller than canvas - fit to canvas height
+            imageDrawHeight = canvasHeight
+            imageDrawWidth = imageDrawHeight * imgAspect
+            offsetX = (canvasWidth - imageDrawWidth) / 2
+            offsetY = 0
           }
+
+          // Ensure we don't draw outside canvas bounds
+          const maxWidth = Math.min(imageDrawWidth, canvasWidth)
+          const maxHeight = Math.min(imageDrawHeight, canvasHeight)
+          
+          // Clamp offsets to ensure image stays within bounds
+          offsetX = Math.max(0, Math.min(offsetX, canvasWidth - maxWidth))
+          offsetY = Math.max(0, Math.min(offsetY, canvasHeight - maxHeight))
 
           // Draw current frame
           ctx.globalAlpha = 1 - t
-          ctx.drawImage(img1, offsetX, offsetY, drawWidth, drawHeight)
+          ctx.drawImage(img1, offsetX, offsetY, imageDrawWidth, imageDrawHeight)
 
           // Crossfade to next frame for ultra-smooth transitions
           if (img2 && img2.complete && clampedFrame2 !== clampedFrame1 && t > 0) {
             ctx.globalAlpha = t
-            ctx.drawImage(img2, offsetX, offsetY, drawWidth, drawHeight)
+            ctx.drawImage(img2, offsetX, offsetY, imageDrawWidth, imageDrawHeight)
           }
 
           ctx.globalAlpha = 1
@@ -158,13 +170,17 @@ export default function HeadphoneScroll() {
       const dpr = window.devicePixelRatio || 1
       const rect = canvas.getBoundingClientRect()
       
+      // Ensure we have valid dimensions - use viewport as fallback
+      const width = Math.max(rect.width || window.innerWidth, 1)
+      const height = Math.max(rect.height || window.innerHeight, 1)
+      
       // Set internal resolution (actual pixel size)
-      canvas.width = rect.width * dpr
-      canvas.height = rect.height * dpr
+      canvas.width = width * dpr
+      canvas.height = height * dpr
       
       // Set display size (CSS size)
-      canvas.style.width = `${rect.width}px`
-      canvas.style.height = `${rect.height}px`
+      canvas.style.width = `${width}px`
+      canvas.style.height = `${height}px`
       
       // Scale context to account for device pixel ratio
       const ctx = canvas.getContext('2d')
@@ -177,19 +193,38 @@ export default function HeadphoneScroll() {
     }
 
     resizeCanvas()
+    
+    // Use ResizeObserver for more accurate resize detection
+    const resizeObserver = new ResizeObserver(() => {
+      resizeCanvas()
+    })
+    
+    if (canvas.parentElement) {
+      resizeObserver.observe(canvas.parentElement)
+    }
+    
     window.addEventListener('resize', resizeCanvas)
-    return () => window.removeEventListener('resize', resizeCanvas)
+    window.addEventListener('orientationchange', () => {
+      setTimeout(resizeCanvas, 100) // Delay to ensure dimensions are updated
+    })
+    
+    return () => {
+      resizeObserver.disconnect()
+      window.removeEventListener('resize', resizeCanvas)
+      window.removeEventListener('orientationchange', resizeCanvas)
+    }
   }, [])
 
   // Text overlay animations based on scroll progress
   const titleOpacity = useTransform(scrollYProgress, [0, 0.15], [1, 0])
   const titleScale = useTransform(scrollYProgress, [0, 0.15], [1, 0.8])
 
+  // Use smaller animation distances that work well on both mobile and desktop
   const precisionOpacity = useTransform(scrollYProgress, [0.25, 0.35, 0.55, 0.65], [0, 1, 1, 0])
-  const precisionX = useTransform(scrollYProgress, [0.25, 0.35], [-100, 0])
+  const precisionX = useTransform(scrollYProgress, [0.25, 0.35], [-50, 0])
 
   const titaniumOpacity = useTransform(scrollYProgress, [0.55, 0.65, 0.85, 0.95], [0, 1, 1, 0])
-  const titaniumX = useTransform(scrollYProgress, [0.55, 0.65], [100, 0])
+  const titaniumX = useTransform(scrollYProgress, [0.55, 0.65], [50, 0])
 
   const ctaOpacity = useTransform(scrollYProgress, [0.85, 0.95], [0, 1])
   const ctaScale = useTransform(scrollYProgress, [0.85, 0.95], [0.8, 1])
@@ -209,13 +244,17 @@ export default function HeadphoneScroll() {
       )}
 
       {/* Sticky Canvas */}
-      <div className="sticky top-0 w-full h-screen flex items-center justify-center bg-[#050505]">
+      <div className="sticky top-0 w-full h-screen min-h-screen flex items-center justify-center bg-[#050505] overflow-hidden">
         <canvas
           ref={canvasRef}
-          className="w-full h-full object-contain"
+          className="w-full h-full object-contain object-center"
           style={{ 
             willChange: 'contents',
-            imageRendering: 'auto'
+            imageRendering: 'auto',
+            touchAction: 'none',
+            display: 'block',
+            maxWidth: '100%',
+            maxHeight: '100%'
           }}
         />
       </div>
@@ -223,22 +262,22 @@ export default function HeadphoneScroll() {
       {/* Text Overlays */}
       {/* 0% Scroll: "Zenith X. Pure Sound." */}
       <motion.div
-        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none"
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none px-4"
         style={{ opacity: titleOpacity, scale: titleScale }}
       >
-        <h1 className="text-6xl md:text-8xl font-light tracking-tight text-white/90 text-center">
+        <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl xl:text-8xl font-normal tracking-tight text-white text-center drop-shadow-[0_0_20px_rgba(0,0,0,0.8)] [text-shadow:_0_2px_10px_rgba(0,0,0,0.9)]">
           Zenith X.
           <br />
-          <span className="text-white/60">Pure Sound.</span>
+          <span className="text-white/95">Pure Sound.</span>
         </h1>
       </motion.div>
 
       {/* 30% Scroll: "Precision Engineering." */}
       <motion.div
-        className="fixed top-1/2 left-8 md:left-16 z-10 pointer-events-none"
+        className="fixed top-1/2 left-4 sm:left-6 md:left-8 lg:left-16 z-50 pointer-events-none px-4 max-w-[90vw] sm:max-w-none"
         style={{ opacity: precisionOpacity, x: precisionX }}
       >
-        <h2 className="text-4xl md:text-6xl font-light tracking-tight text-white/90">
+        <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl xl:text-6xl font-normal tracking-tight text-white drop-shadow-[0_0_20px_rgba(0,0,0,0.8)] [text-shadow:_0_2px_10px_rgba(0,0,0,0.9)]">
           Precision
           <br />
           Engineering.
@@ -247,10 +286,10 @@ export default function HeadphoneScroll() {
 
       {/* 60% Scroll: "Titanium Drivers." */}
       <motion.div
-        className="fixed top-1/2 right-8 md:right-16 z-10 pointer-events-none text-right"
+        className="fixed top-1/2 right-4 sm:right-6 md:right-8 lg:right-16 z-50 pointer-events-none text-right px-4 max-w-[90vw] sm:max-w-none"
         style={{ opacity: titaniumOpacity, x: titaniumX }}
       >
-        <h2 className="text-4xl md:text-6xl font-light tracking-tight text-white/90">
+        <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl xl:text-6xl font-normal tracking-tight text-white drop-shadow-[0_0_20px_rgba(0,0,0,0.8)] [text-shadow:_0_2px_10px_rgba(0,0,0,0.9)]">
           Titanium
           <br />
           Drivers.
@@ -259,14 +298,14 @@ export default function HeadphoneScroll() {
 
       {/* 90% Scroll: "Hear Everything." */}
       <motion.div
-        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none"
+        className="fixed bottom-20 sm:bottom-24 md:bottom-32 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 w-full max-w-[90vw] sm:max-w-2xl"
         style={{ opacity: ctaOpacity, scale: ctaScale }}
       >
-        <h2 className="text-5xl md:text-7xl font-light tracking-tight text-white/90 text-center">
+        <h2 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl xl:text-8xl font-normal tracking-tight text-white text-center drop-shadow-[0_0_30px_rgba(0,0,0,0.9)] [text-shadow:_0_4px_20px_rgba(0,0,0,1)] mb-8 sm:mb-10 md:mb-12">
           Hear Everything.
         </h2>
         <motion.button
-          className="mt-8 mx-auto block px-8 py-4 border border-white/30 text-white/90 hover:bg-white/10 transition-colors text-lg tracking-wide"
+          className="mx-auto block px-8 sm:px-10 md:px-12 py-4 sm:py-5 md:py-6 border-2 border-white text-white bg-white/10 backdrop-blur-md hover:bg-white/20 hover:border-white hover:scale-105 active:bg-white/30 active:scale-100 transition-all text-lg sm:text-xl md:text-2xl tracking-wider touch-manipulation font-medium shadow-[0_0_30px_rgba(255,255,255,0.3)] rounded-sm"
           style={{ opacity: ctaOpacity }}
         >
           Experience Zenith X
